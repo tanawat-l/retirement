@@ -414,6 +414,17 @@ th,td{padding:10px;}
 [class*="hint"]:empty,#login-badge:empty{display:none}
 @media(max-width:768px){.profile-grid{grid-template-columns:1fr}.subtabs{padding:0 14px 10px}}
 input[type=email]{border:1.5px solid #e6e3dc;border-radius:12px;padding:10px 12px;font-size:14px;width:100%;box-sizing:border-box}
+/* bitcoin holdings panel */
+.btc-panel{background:#fffaf0;border:1px solid #f8e3bd;border-radius:14px;padding:14px 16px;margin-bottom:10px}
+.btc-row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.btc-hold{font-size:20px;font-weight:800;letter-spacing:-.01em;margin-top:2px}
+.btc-val{font-size:20px;font-weight:800;color:var(--accent-ink);margin-top:8px}
+.seg{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:10px;padding:2px}
+.seg button{border:none;background:transparent;padding:4px 12px;border-radius:8px;font-size:12px;font-weight:700;color:var(--muted);cursor:pointer;font-family:inherit}
+.seg button.on{background:var(--ink);color:#fff}
+.btc-set{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btc-set input{flex:1;min-width:130px}
+.btc-set select{width:auto}
 </style>
 </head>
 <body>
@@ -1219,17 +1230,17 @@ function toggleHide(){
 // Shown as a topbar badge, and offered as a one-tap "use live price"
 // fill-in on any custom investment named/tickered Bitcoin/BTC.
 // ─────────────────────────────────────────────────────
-let btcLivePrice=0,btcPriceInterval=null;
+let btcLivePrice=0,btcLiveUSD=0,btcPriceInterval=null;
 async function fetchBTCLivePrice(){
   const badge=document.getElementById('btc-live-badge');
   if(badge){badge.style.background='#fef9c3';badge.style.color='#854d0e';}
   try{
-    const r=await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=thb');
+    const r=await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=thb,usd');
     const d=await r.json();
     if(d&&d.bitcoin&&d.bitcoin.thb){
-      btcLivePrice=d.bitcoin.thb;
+      btcLivePrice=d.bitcoin.thb;btcLiveUSD=d.bitcoin.usd||0;
       if(badge){badge.style.background='#dcfce7';badge.style.color='#166534';badge.innerHTML=(window.innerWidth<520)?'&#x25CF; ฿'+(btcLivePrice/1e6).toFixed(2)+'M':'&#x25CF; BTC '+fmtFull(btcLivePrice);badge.title='BTC/THB live price (CoinGecko) — tap to refresh';}
-      if(currentPage==='investing')renderInvesting();
+      if(currentPage==='investing')renderInvesting();else if(currentPage==='dashboard')renderDashboard();
       return;
     }
     throw new Error('bad response');
@@ -1239,6 +1250,40 @@ async function fetchBTCLivePrice(){
 }
 function startBTCPriceRefresh(){fetchBTCLivePrice();if(btcPriceInterval)clearInterval(btcPriceInterval);btcPriceInterval=setInterval(fetchBTCLivePrice,60000);}
 function isBTCInv(iv){const n=(iv.name||'').toLowerCase(),t=(iv.ticker||'').toLowerCase();return n.indexOf('bitcoin')>-1||n==='btc'||t==='btc';}
+function invUnitPrice(iv){return(isBTCInv(iv)&&btcLivePrice>0)?btcLivePrice:(iv.pricePerUnit>0?iv.pricePerUnit:0);}
+function fmtBTC(x){return(Math.round((x||0)*1e8)/1e8).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:8});}
+function fmtUSD(x){return hideAmounts?'$•••':'$'+Math.round(x).toLocaleString('en-US');}
+// Holdings set by hand (no purchase price) have an unknown cost, so gain/loss is not shown for them.
+function investmentsCostKnown(){return!(DB.customInvestments||[]).some(function(iv){return iv.entries.some(function(e){return e.adj;});});}
+function setBtcCurrency(c){DB.btcCurrency=c==='USD'?'USD':'THB';save();renderInvesting();}
+// "I already hold X": enter the total you own (BTC or sats). Adds one adjustment entry with no cost,
+// so the total units match and later DCA purchases keep adding on top.
+function setBtcHoldings(invId){
+  const iv=(DB.customInvestments||[]).find(function(i){return i.id===invId;});if(!iv)return;
+  const raw=parseFloat((document.getElementById('ci-hold-'+invId)||{}).value);
+  if(!(raw>=0))return toast('Enter the amount you hold','err');
+  const sats=((document.getElementById('ci-holdu-'+invId)||{}).value)==='sats';
+  const target=Math.round((sats?raw/1e8:raw)*1e8)/1e8;
+  const cur=Math.round(iv.entries.reduce(function(s,e){return s+(parseFloat(e.units)||0);},0)*1e8)/1e8;
+  const delta=Math.round((target-cur)*1e8)/1e8;
+  if(delta===0)return toast('Holdings already match','ok');
+  iv.entries.push({id:uid(),date:new Date().toISOString().slice(0,10),amount:0,units:delta,note:'Set holdings to '+fmtBTC(target)+' BTC',adj:true});
+  iv.entries.sort(function(a,b){return a.date.localeCompare(b.date);});
+  save();checkGoals();renderInvesting();toast('Holdings set to '+fmtBTC(target)+' BTC','ok');
+}
+function btcPanelHtml(iv,totU){
+  const cur=DB.btcCurrency==='USD'?'USD':'THB';
+  const pThb=invUnitPrice(iv),pUsd=btcLiveUSD;
+  const valThb=totU>0&&pThb>0?totU*pThb:0,valUsd=totU>0&&pUsd>0?totU*pUsd:0;
+  const main=cur==='USD'?(valUsd>0?fmtUSD(valUsd):'—'):(valThb>0?fmtFull(valThb):'—');
+  const alt=cur==='USD'?(valThb>0?fmtFull(valThb):''):(valUsd>0?fmtUSD(valUsd):'');
+  const price=cur==='USD'?(pUsd>0?'$'+Math.round(pUsd).toLocaleString('en-US'):'—'):(pThb>0?'฿'+Math.round(pThb).toLocaleString('en-US'):'—');
+  const tog=function(c){return'<button class="'+(cur===c?'on':'')+'" onclick="setBtcCurrency(\''+c+'\')">'+c+'</button>';};
+  return'<div class="btc-panel"><div class="btc-row"><div><div class="muted-sm">Bitcoin holdings</div><div class="btc-hold">'+(hideAmounts?'•••':fmtBTC(totU)+' BTC')+'</div><div class="muted-sm">'+(hideAmounts?'•••':Math.round(totU*1e8).toLocaleString('en-US')+' sats')+'</div></div>'
+    +'<div style="text-align:right"><div class="seg">'+tog('THB')+tog('USD')+'</div><div class="btc-val">'+main+'</div>'+(alt?'<div class="muted-sm">≈ '+alt+'</div>':'')+'</div></div>'
+    +'<div class="muted-sm" style="margin:8px 0 10px">1 BTC = '+price+(btcLivePrice>0?' · live':' · price not loaded')+'</div>'
+    +'<div class="btc-set"><input type="number" id="ci-hold-'+iv.id+'" placeholder="Amount you hold" step="any" min="0"><select id="ci-holdu-'+iv.id+'"><option value="BTC">BTC</option><option value="sats">sats</option></select><button class="btn btn-primary btn-sm" style="background:#F7931A" onclick="setBtcHoldings(\''+iv.id+'\')">Set holdings</button></div></div>';
+}
 function useLiveBTCPrice(invId){if(!btcLivePrice)return toast('Live price still loading — tap BTC at the top','err');const el=document.getElementById('ci-price-'+invId);if(el)el.value=btcLivePrice;setInvPrice(invId);toast('Live BTC price applied','ok');}
 
 // ─────────────────────────────────────────────────────
@@ -1374,7 +1419,7 @@ function investM(m){return txM(m).filter(t=>t.cat==='Savings & Investing').reduc
 function incTotalM(m){return incM(m).reduce((s,i)=>s+(i.amt||0),0);}
 function yearIncome(y){return(DB.income||[]).filter(i=>i.month.startsWith(y)).reduce((s,i)=>s+(i.amt||0),0);}
 // Value of all custom investments: uses live pricePerUnit x units if set, else falls back to amount invested.
-function investmentsValue(){return(DB.customInvestments||[]).reduce((s,iv)=>{const totU=iv.entries.reduce((a,e)=>a+(parseFloat(e.units)||0),0);const tot=iv.entries.reduce((a,e)=>a+(parseFloat(e.amount)||0),0);const cur=iv.pricePerUnit>0&&totU>0?iv.pricePerUnit*totU:tot;return s+cur;},0);}
+function investmentsValue(){return(DB.customInvestments||[]).reduce((s,iv)=>{const totU=iv.entries.reduce((a,e)=>a+(parseFloat(e.units)||0),0);const tot=iv.entries.reduce((a,e)=>a+(parseFloat(e.amount)||0),0);const price=invUnitPrice(iv);const cur=price>0&&totU>0?price*totU:tot;return s+cur;},0);}
 function investmentsInvested(){return(DB.customInvestments||[]).reduce((s,iv)=>s+iv.entries.reduce((a,e)=>a+(parseFloat(e.amount)||0),0),0);}
 function assetSum(cat){return(DB.assets||[]).filter(a=>a.type==='asset'&&a.category===cat).reduce((s,a)=>s+(parseFloat(a.value)||0),0);}
 function totalAssets(){return(DB.assets||[]).filter(a=>a.type==='asset').reduce((s,a)=>s+(parseFloat(a.value)||0),0);}
@@ -1780,7 +1825,7 @@ function renderDashboard(){
   if(snaps.length>1)html+='<div class="card"><div class="card-title">Portfolio growth</div><canvas id="growth-chart" style="max-height:230px"></canvas></div>';
   html+='<div class="card"><div class="card-title">Investments</div>';
   html+='<div style="font-size:20px;font-weight:800;color:#F7931A;margin-bottom:8px">'+fmtFull(invVal)+'</div>';
-  [['Invested',fmtFull(investmentsInvested()),'#666'],['Gain / loss',(invVal-investmentsInvested())>=0?'+'+fmtFull(invVal-investmentsInvested()):fmtFull(invVal-investmentsInvested()),(invVal-investmentsInvested())>=0?'#16a34a':'#dc2626']].forEach(function(row){html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid #f4f3ef"><span style="color:#666">'+row[0]+'</span><span style="font-weight:600;color:'+row[2]+'">'+row[1]+'</span></div>';});
+  [['Invested',fmtFull(investmentsInvested()),'#666'],['Gain / loss',!investmentsCostKnown()?'—':((invVal-investmentsInvested())>=0?'+'+fmtFull(invVal-investmentsInvested()):fmtFull(invVal-investmentsInvested())),!investmentsCostKnown()?'#aaa':((invVal-investmentsInvested())>=0?'#16a34a':'#dc2626')]].forEach(function(row){html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid #f4f3ef"><span style="color:#666">'+row[0]+'</span><span style="font-weight:600;color:'+row[2]+'">'+row[1]+'</span></div>';});
   html+='<button class="btn btn-ghost btn-sm" style="margin-top:10px;width:100%" onclick="navigate(\'investing\')">Investing →</button></div></div>';
   html+='<div class="card" style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px"><div class="card-title" style="margin:0">Snapshot history</div><a href="#" onclick="navigate(\'networth\')" style="font-size:12px;color:#F7931A">+ Add snapshot →</a></div>';
   html+='<div class="tbl-wrap"><table><thead><tr><th>month</th><th>Emergency Fund</th><th>Investments</th><th>Gold</th><th>RMF</th><th>Real estate</th><th>Total</th><th></th></tr></thead><tbody>';
@@ -1925,17 +1970,18 @@ function renderInvesting(){
     html+='<div class="card" style="text-align:center;padding:30px 16px"><div style="font-size:14px;color:#888;margin-bottom:6px">No investments yet</div><div style="font-size:12px;color:#bbb"></div></div>';
   }
   invs.forEach(function(iv){
-    const tot=iv.entries.reduce((s,e)=>s+(parseFloat(e.amount)||0),0),totU=iv.entries.reduce((s,e)=>s+(parseFloat(e.units)||0),0),c=iv.color||'#F7931A',curVal=iv.pricePerUnit>0&&totU>0?iv.pricePerUnit*totU:0,pnl=curVal>0?curVal-tot:0;
+    const tot=iv.entries.reduce((s,e)=>s+(parseFloat(e.amount)||0),0),totU=iv.entries.reduce((s,e)=>s+(parseFloat(e.units)||0),0),c=iv.color||'#F7931A',price=invUnitPrice(iv),curVal=price>0&&totU>0?price*totU:0,pnl=(curVal>0&&!iv.entries.some(function(e){return e.adj;}))?curVal-tot:0;
     html+='<div class="card" style="border-left:3px solid '+c+'"><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;flex-wrap:wrap;gap:6px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><div style="width:10px;height:10px;border-radius:50%;background:'+c+'"></div><div style="font-size:15px;font-weight:700">'+iv.name+'</div>';
     if(iv.ticker)html+='<span class="tag">'+iv.ticker+'</span>';if(iv.link)html+='<a href="'+iv.link+'" target="_blank" rel="noopener" style="font-size:11px;color:#3b82f6;text-decoration:none;padding:2px 7px;border:1px solid #bfdbfe;border-radius:5px">🔗 Chart</a>';
     html+='</div><div style="text-align:right"><div style="font-size:18px;font-weight:800;color:'+c+'">'+(curVal>0?fmtFull(curVal)+'<span style="font-size:11px;color:#aaa;font-weight:400"> approx.</span>':fmtFull(tot))+'</div>';
-    if(curVal>0&&pnl!==0)html+='<div style="font-size:12px;color:'+(pnl>=0?'#16a34a':'#dc2626')+'">'+(pnl>=0?'+':'')+fmtFull(pnl)+' Gain / loss</div>';if(totU>0)html+='<div style="font-size:11px;color:#aaa">'+(hideAmounts?'•••':totU.toLocaleString()+' Units')+'</div>';html+='</div></div>';
+    if(curVal>0&&pnl!==0)html+='<div style="font-size:12px;color:'+(pnl>=0?'#16a34a':'#dc2626')+'">'+(pnl>=0?'+':'')+fmtFull(pnl)+' Gain / loss</div>';if(totU>0)html+='<div style="font-size:11px;color:#aaa">'+(hideAmounts?'•••':(isBTCInv(iv)?fmtBTC(totU)+' BTC':totU.toLocaleString()+' Units'))+'</div>';html+='</div></div>';
+    if(isBTCInv(iv))html+=btcPanelHtml(iv,totU);
     html+='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;padding:8px 10px;background:#f7f6f3;border-radius:8px;margin-bottom:8px"><div style="flex:1;min-width:80px"><label style="font-size:9px">DCA ฿/day</label><input type="number" id="ci-dca-'+iv.id+'" value="'+(iv.dcaAmount||0)+'" min="0" step="1" style="border:1px solid #e0ded8;border-radius:5px;padding:5px 7px;font-size:13px;width:100%;outline:none"></div><div style="flex:1;min-width:80px"><label style="font-size:9px">Price/unit (฿)</label><input type="number" id="ci-price-'+iv.id+'" value="'+(iv.pricePerUnit||0)+'" min="0" step="0.01" style="border:1px solid #e0ded8;border-radius:5px;padding:5px 7px;font-size:13px;width:100%;outline:none"></div>'+(isBTCInv(iv)?'<button class="btn btn-ghost btn-sm" title="'+(btcLivePrice?'Live price: ฿'+btcLivePrice.toLocaleString():'Loading live price…')+'" onclick="useLiveBTCPrice(\''+iv.id+'\')">&#x25CF; Live price</button>':'')+'<button class="btn btn-ghost btn-sm" onclick="setInvPrice(\''+iv.id+'\')" >Set</button><button class="btn btn-primary btn-sm" style="background:'+c+'" onclick="autoInvDCA(\''+iv.id+'\')" >📲 Log DCA</button><button class="del-btn" style="font-size:13px;padding:5px 7px" onclick="delCustomInv(\''+iv.id+'\')" >🗑</button></div>';
     html+='<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="text" id="ci-link-'+iv.id+'" value="'+(iv.link||'')+'" placeholder="Chart/price link (optional)" style="flex:1;border:1px solid #e0ded8;border-radius:5px;padding:5px 8px;font-size:11px;outline:none"><button class="btn btn-ghost btn-sm" onclick="editInvLink(\''+iv.id+'\')" >Save link</button>';
     if(iv.link)html+='<a href="'+iv.link+'" target="_blank" rel="noopener" style="font-size:11px;color:#3b82f6;padding:4px 8px;border:1px solid #bfdbfe;border-radius:5px;text-decoration:none">🔗 Open</a>';html+='</div>';
-    html+='<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:12px"><span style="color:#666">Invested: <strong>'+fmtFull(tot)+'</strong></span>';if(totU>0)html+='<span style="color:#666">Units: <strong>'+(hideAmounts?'•••':totU.toLocaleString())+'</strong></span>';if(iv.pricePerUnit>0)html+='<span style="color:#666">Price/unit: <strong>'+fmtFull(iv.pricePerUnit)+'</strong></span>';if(curVal>0)html+='<span style="color:'+c+'">Est. value: <strong>'+fmtFull(curVal)+'</strong></span>';html+='</div>';
+    html+='<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:12px"><span style="color:#666">Invested: <strong>'+fmtFull(tot)+'</strong></span>';if(totU>0)html+='<span style="color:#666">Units: <strong>'+(hideAmounts?'•••':(isBTCInv(iv)?fmtBTC(totU):totU.toLocaleString()))+'</strong></span>';if(iv.pricePerUnit>0)html+='<span style="color:#666">Price/unit: <strong>'+fmtFull(iv.pricePerUnit)+'</strong></span>';if(curVal>0)html+='<span style="color:'+c+'">Est. value: <strong>'+fmtFull(curVal)+'</strong></span>';html+='</div>';
     html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:10px;background:#f9f9f7;border-radius:8px"><div style="flex:1;min-width:90px"><label>Date</label><input type="date" id="ci-date-'+iv.id+'" value="'+new Date().toISOString().slice(0,10)+'"></div><div style="flex:1;min-width:70px"><label>Amount (฿)</label><input type="number" id="ci-amt-'+iv.id+'" placeholder="0" step="0.01"></div><div style="flex:1;min-width:60px"><label>Units (optional)</label><input type="number" id="ci-units-'+iv.id+'" placeholder="0" step="0.0001"></div><div style="flex:2;min-width:80px"><label>Note</label><input type="text" id="ci-note-'+iv.id+'" placeholder="note"></div><div style="display:flex;align-items:flex-end;gap:4px"><button class="btn btn-primary btn-sm" style="background:'+c+'" onclick="addInvEntry(\''+iv.id+'\')">+ Add</button></div></div>';
-    if(iv.entries.length>0){html+='<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Units</th><th>Note</th><th></th></tr></thead><tbody>';[...iv.entries].reverse().forEach(function(e){html+='<tr><td>'+e.date+'</td><td style="font-weight:600;color:'+c+'">'+fmtFull(e.amount)+'</td><td style="font-size:12px;color:#aaa">'+(e.units>0?(hideAmounts?'•••':e.units.toLocaleString()):'—')+'</td><td style="font-size:11px;color:#999">'+(e.note||'')+'</td><td><button class="del-btn" onclick="delInvEntry(\''+iv.id+'\',\''+e.id+'\')">✕</button></td></tr>';});html+='</tbody></table></div>';}
+    if(iv.entries.length>0){html+='<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Units</th><th>Note</th><th></th></tr></thead><tbody>';[...iv.entries].reverse().forEach(function(e){html+='<tr><td>'+e.date+'</td><td style="font-weight:600;color:'+c+'">'+fmtFull(e.amount)+'</td><td style="font-size:12px;color:#aaa">'+(e.units?(hideAmounts?'•••':(isBTCInv(iv)?fmtBTC(e.units):e.units.toLocaleString())):'—')+'</td><td style="font-size:11px;color:#999">'+(e.note||'')+'</td><td><button class="del-btn" onclick="delInvEntry(\''+iv.id+'\',\''+e.id+'\')">✕</button></td></tr>';});html+='</tbody></table></div>';}
     else{html+='<div style="color:#bbb;font-size:12px;text-align:center;padding:8px">No items yet</div>';}
     html+='</div>';
   });
@@ -1950,7 +1996,7 @@ function delCustomInv(id){DB.customInvestments=(DB.customInvestments||[]).filter
 function addInvEntry(invId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(!iv)return;const date=document.getElementById('ci-date-'+invId).value,amount=parseFloat(document.getElementById('ci-amt-'+invId).value)||0;if(!date||!amount)return toast('Enter a date and amount','err');const units=parseFloat(document.getElementById('ci-units-'+invId).value)||0,note=document.getElementById('ci-note-'+invId).value;iv.entries.push({id:uid(),date,amount,units,note});iv.entries.sort((a,b)=>a.date.localeCompare(b.date));save();checkGoals();renderInvesting();}
 function delInvEntry(invId,entryId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(iv)iv.entries=iv.entries.filter(e=>e.id!==entryId);save();renderInvesting();}
 function setInvPrice(invId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(!iv)return;const pe=document.getElementById('ci-price-'+invId),de=document.getElementById('ci-dca-'+invId);if(pe)iv.pricePerUnit=parseFloat(pe.value)||0;if(de)iv.dcaAmount=parseFloat(de.value)||0;save();renderInvesting();}
-function autoInvDCA(invId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(!iv||!iv.dcaAmount)return toast('Set a DCA amount first','err');const today=new Date().toISOString().slice(0,10);const alreadyToday=iv.entries.find(e=>e.date===today&&Math.round(e.amount)===Math.round(iv.dcaAmount));if(alreadyToday){toast('Already logged today for '+iv.name,'err');return;}const units=iv.pricePerUnit>0?Math.round((iv.dcaAmount/iv.pricePerUnit)*10000)/10000:0;iv.entries.push({id:uid(),date:today,amount:iv.dcaAmount,units,note:'DCA Auto'});iv.entries.sort((a,b)=>a.date.localeCompare(b.date));save();checkGoals();renderInvesting();}
+function autoInvDCA(invId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(!iv||!iv.dcaAmount)return toast('Set a DCA amount first','err');const today=new Date().toISOString().slice(0,10);const alreadyToday=iv.entries.find(e=>e.date===today&&Math.round(e.amount)===Math.round(iv.dcaAmount));if(alreadyToday){toast('Already logged today for '+iv.name,'err');return;}const dp=isBTCInv(iv)?1e8:1e4,price=invUnitPrice(iv);const units=price>0?Math.round((iv.dcaAmount/price)*dp)/dp:0;iv.entries.push({id:uid(),date:today,amount:iv.dcaAmount,units,note:'DCA Auto'});iv.entries.sort((a,b)=>a.date.localeCompare(b.date));save();checkGoals();renderInvesting();}
 
 // ─────────────────────────────────────────────────────
 // PAGE: NET WORTH
