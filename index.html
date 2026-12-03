@@ -425,6 +425,13 @@ input[type=email]{border:1.5px solid #e6e3dc;border-radius:12px;padding:10px 12p
 .btc-set{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .btc-set input{flex:1;min-width:130px}
 .btc-set select{width:auto}
+/* date field + edit button */
+.dfield{position:relative;display:flex;align-items:center}
+.dfield input[type=text]{padding-right:36px;width:100%}
+.dpick{position:absolute;right:4px;background:none;border:none;cursor:pointer;font-size:15px;padding:4px 6px;line-height:1}
+.dnative{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
+.edit-btn{background:none;border:1px solid var(--line);border-radius:8px;padding:3px 9px;font-size:12px;cursor:pointer;margin-right:4px;color:var(--muted)}
+.edit-btn:hover{background:var(--bg);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -1267,7 +1274,7 @@ function setBtcHoldings(invId){
   const cur=Math.round(iv.entries.reduce(function(s,e){return s+(parseFloat(e.units)||0);},0)*1e8)/1e8;
   const delta=Math.round((target-cur)*1e8)/1e8;
   if(delta===0)return toast('Holdings already match','ok');
-  iv.entries.push({id:uid(),date:new Date().toISOString().slice(0,10),amount:0,units:delta,note:'Set holdings to '+fmtBTC(target)+' BTC',adj:true});
+  iv.entries.push({id:uid(),date:todayISO(),amount:0,units:delta,note:'Set holdings to '+fmtBTC(target)+' BTC',adj:true});
   iv.entries.sort(function(a,b){return a.date.localeCompare(b.date);});
   save();checkGoals();renderInvesting();toast('Holdings set to '+fmtBTC(target)+' BTC','ok');
 }
@@ -1401,7 +1408,7 @@ async function initDB(){
   return _emptyDB();
 }
 let DB=_emptyDB();
-let activeMonth=new Date().toISOString().slice(0,7);
+let activeMonth=todayISO().slice(0,7);
 let activeChart=null,activeChart2=null;
 
 // ─────────────────────────────────────────────────────
@@ -1461,7 +1468,7 @@ function save(){
   saveTimer=setTimeout(async()=>{
     if(!dbKey){console.warn('save() called with no encryption key -- not signed in?');return;}
     try{
-      const today=new Date().toISOString().slice(0,10);
+      const today=todayISO();
       if(lastBackupAt!==today){
         const prev=localStorage.getItem(SK);
         if(prev)localStorage.setItem(SK+'_bak',prev);
@@ -1911,14 +1918,14 @@ function renderMonthlyBody(){
   html+='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px"><div class="card-title" style="margin:0">Income</div><div style="display:flex;align-items:center;gap:8px"><span style="font-size:16px;font-weight:700;color:#16a34a">'+fmtFull(inc)+'</span><button class="btn btn-sm '+(editingIncomeSources?'btn-primary':'btn-ghost')+'" onclick="toggleIncomeSourceEdit()">'+(editingIncomeSources?'✓ Done':'✏ Source')+'</button></div></div>';
   if(editingIncomeSources){const incSrcList=DB.incomeSources||[];html+='<div style="background:#f7f6f3;border-radius:8px;padding:10px 12px;margin-bottom:12px"><div style="font-size:10px;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px">Income sources</div>';incSrcList.forEach(function(name){html+='<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><span style="flex:1;font-size:13px">'+name+'</span><button style="background:none;border:none;color:#bbb;cursor:pointer;padding:2px 5px;font-size:13px" data-isn="'+name+'" onclick="moveIncomeSource(this.dataset.isn,-1)">▲</button><button style="background:none;border:none;color:#bbb;cursor:pointer;padding:2px 5px;font-size:13px" data-isn="'+name+'" onclick="moveIncomeSource(this.dataset.isn,1)">▼</button><button class="del-btn" style="padding:3px 8px;font-size:11px" data-isn="'+name+'" onclick="removeIncomeSource(this.dataset.isn)">✕</button></div>';});html+='<div style="display:flex;gap:6px;margin-top:8px"><input type="text" id="new-inc-src" placeholder="New source name" style="flex:1;border:1px solid #e0ded8;border-radius:6px;padding:6px 9px;font-size:13px;outline:none"><button class="btn btn-ghost btn-sm" onclick="addIncomeSource()">+ Add</button></div></div>';}
   const incSrcs=DB.incomeSources||['Salary','Side Income','Freelance','Investment Gains','Other'];
-  html+='<div class="form-row c4" style="margin-bottom:8px"><div><label>Date</label><input type="date" id="inc-date" value="'+activeMonth+'-01"></div><div><label>Amount (฿)</label><input type="number" id="inc-amt" placeholder="0" step="0.01"></div><div><label>Source</label><select id="inc-src">'+incSrcs.map(s=>'<option value="'+s+'">'+s+'</option>').join('')+'</select></div><div><label>Note</label><input type="text" id="inc-note" placeholder="Note"></div></div>';
+  html+='<div class="form-row c4" style="margin-bottom:8px"><div><label>Date</label>'+dateFieldHtml('inc-date',defaultDateISO(activeMonth))+'</div><div><label>Amount (฿)</label><input type="number" id="inc-amt" placeholder="0" step="0.01"></div><div><label>Source</label><select id="inc-src">'+incSrcs.map(s=>'<option value="'+s+'">'+s+'</option>').join('')+'</select></div><div><label>Note</label><input type="text" id="inc-note" placeholder="Note"></div></div>';
   html+='<button class="btn btn-primary btn-sm" onclick="addIncome()">+ Add income</button>';
   html+='<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Date</th><th>Source</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody>';
-  incM(activeMonth).forEach(function(i){html+='<tr><td>'+i.date+'</td><td><strong>'+i.src+'</strong></td><td style="color:#16a34a;font-weight:600">'+fmtFull(i.amt)+'</td><td style="font-size:11px;color:#999">'+(i.note||'')+'</td><td><button class="del-btn" onclick="delIncome(\''+i.id+'\')">✕</button></td></tr>';});
+  incM(activeMonth).forEach(function(i){html+='<tr><td>'+fmtDate(i.date)+'</td><td><strong>'+i.src+'</strong></td><td style="color:#16a34a;font-weight:600">'+fmtFull(i.amt)+'</td><td style="font-size:11px;color:#999">'+(i.note||'')+'</td><td style="white-space:nowrap"><button class="edit-btn" title="Edit" onclick="editIncome(\''+i.id+'\')">✎</button><button class="del-btn" onclick="delIncome(\''+i.id+'\')">✕</button></td></tr>';});
   if(incM(activeMonth).length===0)html+='<tr><td colspan="5" style="color:#bbb;text-align:center;padding:14px">No income</td></tr>';html+='</tbody></table></div></div>';
   html+='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px"><div class="card-title" style="margin:0">Expenses</div><span style="font-weight:600;color:#dc2626">'+fmtFull(sp)+' spent</span></div>';
   const hasCards=(DB.creditCards||[]).length>0;
-  html+='<div class="form-row c4" style="margin-bottom:8px"><div><label>Date</label><input type="date" id="tx-date" value="'+activeMonth+'-01"></div><div><label>Amount (฿)</label><input type="number" id="tx-amt" placeholder="0" step="0.01"></div><div><label>Category</label><select id="tx-cat">';
+  html+='<div class="form-row c4" style="margin-bottom:8px"><div><label>Date</label>'+dateFieldHtml('tx-date',defaultDateISO(activeMonth))+'</div><div><label>Amount (฿)</label><input type="number" id="tx-amt" placeholder="0" step="0.01"></div><div><label>Category</label><select id="tx-cat">';
   ALL_CATS.forEach(function(c){html+='<option value="'+c+'">'+c+'</option>';});
   html+='</select></div><div><label>Note</label><input type="text" id="tx-note" placeholder="Note"></div></div>';
   if(hasCards){
@@ -1930,7 +1937,7 @@ function renderMonthlyBody(){
   html+='<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody>';
   txM(activeMonth).slice().reverse().forEach(function(t){
     const cardName=t.cardId?(DB.creditCards||[]).find(c=>c.id===t.cardId)?.name:'';
-    html+='<tr><td style="white-space:nowrap">'+t.date+'</td><td><span class="tag">'+(CAT_MAP[t.cat]||t.cat)+'</span>'+(cardName?'<span style="font-size:10px;color:#3b82f6;margin-left:4px">💳'+cardName+'</span>':'')+'</td><td style="font-weight:600;'+(t.cat==='Savings & Investing'?'color:#F7931A':'')+'">'+fmtFull(t.amt)+'</td><td style="font-size:11px;color:#999">'+(t.note||'')+'</td><td><button class="del-btn" onclick="delTx(\''+t.id+'\')">✕</button></td></tr>';
+    html+='<tr><td style="white-space:nowrap">'+fmtDate(t.date)+'</td><td><span class="tag">'+(CAT_MAP[t.cat]||t.cat)+'</span>'+(cardName?'<span style="font-size:10px;color:#3b82f6;margin-left:4px">💳'+cardName+'</span>':'')+'</td><td style="font-weight:600;'+(t.cat==='Savings & Investing'?'color:#F7931A':'')+'">'+fmtFull(t.amt)+'</td><td style="font-size:11px;color:#999">'+(t.note||'')+'</td><td style="white-space:nowrap"><button class="edit-btn" title="Edit" onclick="editTx(\''+t.id+'\')">✎</button><button class="del-btn" onclick="delTx(\''+t.id+'\')">✕</button></td></tr>';
   });
   if(txM(activeMonth).length===0)html+='<tr><td colspan="5" style="color:#bbb;text-align:center;padding:14px">No items</td></tr>';html+='</tbody></table></div></div>';
   html+='<div class="grid-2"><div class="card"><div class="card-title">✅ What went well</div><textarea id="note-good" style="min-height:80px;width:100%;border:1px solid #e0ded8;border-radius:7px;padding:9px;font-size:13px;outline:none;resize:vertical" placeholder="• e.g. Salary arrived on time…">'+(n.good||'')+'</textarea></div><div class="card"><div class="card-title">⚠️ To improve</div><textarea id="note-improve" style="min-height:80px;width:100%;border:1px solid #e0ded8;border-radius:7px;padding:9px;font-size:13px;outline:none;resize:vertical" placeholder="• e.g. Food went over budget…">'+(n.improve||'')+'</textarea></div></div>';
@@ -1947,14 +1954,108 @@ function updateBudgetField(id,field,val){const b=getEditableBudget().find(x=>x.i
 function delBudget(id){const bgt=getEditableBudget();const idx=bgt.findIndex(b=>b.id===id);if(idx>=0)bgt.splice(idx,1);persistBudget();renderMonthlyBody();}
 function moveBudget(id,dir){const bgt=getEditableBudget();const i=bgt.findIndex(b=>b.id===id),to=i+dir;if(i<0||to<0||to>=bgt.length)return;[bgt[i],bgt[to]]=[bgt[to],bgt[i]];persistBudget();renderMonthlyBody();}
 function addBudget(){const cat=document.getElementById('bcat').value.trim(),item=document.getElementById('bitem').value.trim(),alloc=parseFloat(document.getElementById('balloc').value)||0;if(!cat||!item)return;getEditableBudget().push({id:uid(),cat,item,alloc});persistBudget();renderMonthlyBody();}
+// ── Dates: stored as ISO (yyyy-mm-dd) in LOCAL time, shown and typed as dd/mm/yyyy ──
+// (toISOString() is UTC, which gave yesterday's date for the first hours of the day in Thailand.)
+function pad2(n){return(n<10?'0':'')+n;}
+function todayISO(){const d=new Date();return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());}
+function isoToDMY(iso){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso||'');return m?m[3]+'/'+m[2]+'/'+m[1]:(iso||'');}
+function fmtDate(iso){return isoToDMY(iso);}
+function dmyToISO(txt){
+  const t=String(txt||'').trim();
+  let m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t),d,mo,y;
+  if(m){y=+m[1];mo=+m[2];d=+m[3];}
+  else{m=/^(\d{1,2})[\/.\- ](\d{1,2})[\/.\- ](\d{4})$/.exec(t);if(!m)return'';d=+m[1];mo=+m[2];y=+m[3];}
+  if(y<1900||y>2200||mo<1||mo>12||d<1||d>new Date(y,mo,0).getDate())return'';
+  return y+'-'+pad2(mo)+'-'+pad2(d);
+}
+// New entries default to today when you are looking at the current month, otherwise the 1st of that month.
+function defaultDateISO(month){return month===todayISO().slice(0,7)?todayISO():month+'-01';}
+function dateFieldHtml(id,iso){
+  return'<div class="dfield"><input type="text" id="'+id+'" inputmode="numeric" autocomplete="off" placeholder="dd/mm/yyyy" maxlength="10" value="'+isoToDMY(iso)+'" oninput="maskDate(this)"><button type="button" class="dpick" tabindex="-1" title="Pick a date" onclick="pickDate(\''+id+'\')">&#x1F4C5;</button><input type="date" id="'+id+'-native" class="dnative" tabindex="-1" onchange="nativeDatePicked(\''+id+'\',this.value)"></div>';
+}
+function maskDate(el){const v=el.value.replace(/\D/g,'').slice(0,8);let o=v.slice(0,2);if(v.length>2)o+='/'+v.slice(2,4);if(v.length>4)o+='/'+v.slice(4);el.value=o;}
+function getDateField(id){const el=document.getElementById(id);return el?dmyToISO(el.value):'';}
+function pickDate(id){
+  const n=document.getElementById(id+'-native'),t=document.getElementById(id);if(!n||!t)return;
+  n.value=dmyToISO(t.value)||todayISO();
+  try{if(n.showPicker)n.showPicker();else{n.focus();n.click();}}catch(e){n.focus();n.click();}
+}
+function nativeDatePicked(id,iso){const t=document.getElementById(id);if(t&&iso)t.value=isoToDMY(iso);}
+
+// ── Edit an entry after adding it ──
+let _editId=null,_editInv=null;
+function closeEditModal(){const m=document.getElementById('edit-modal');if(m)m.remove();}
+function openEditModal(title,body,saveFn){
+  closeEditModal();
+  document.body.insertAdjacentHTML('beforeend','<div id="edit-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9000;display:flex;align-items:center;justify-content:center;padding:16px"><div style="background:#fff;border-radius:18px;padding:22px 24px;width:420px;max-width:100%;max-height:90vh;overflow-y:auto"><div style="font-size:16px;font-weight:700;margin-bottom:14px">'+title+'</div>'+body+'<div id="edit-err" style="font-size:12px;color:#dc2626;min-height:16px;margin:8px 0 4px"></div><div style="display:flex;gap:8px"><button class="btn btn-ghost" style="flex:1" onclick="closeEditModal()">Cancel</button><button class="btn btn-primary" style="flex:1" onclick="'+saveFn+'">Save</button></div></div></div>');
+}
+function editFail(msg){const e=document.getElementById('edit-err');if(e)e.textContent=msg;}
+function optionsHtml(list,current){const l=list.indexOf(current)>-1||!current?list:list.concat([current]);return l.map(function(x){return'<option value="'+escHtml(x)+'"'+(x===current?' selected':'')+'>'+escHtml(x)+'</option>';}).join('');}
+function editTx(id){
+  const t=DB.transactions.find(function(x){return x.id===id;});if(!t)return;_editId=id;
+  const cards=DB.creditCards||[];
+  let b='<div class="form-row c2"><div><label>Date</label>'+dateFieldHtml('ed-date',t.date)+'</div><div><label>Amount (฿)</label><input type="number" id="ed-amt" step="0.01" value="'+t.amt+'"></div></div>'
+    +'<div style="margin-top:10px"><label>Category</label><select id="ed-cat">'+optionsHtml(ALL_CATS,t.cat)+'</select></div>'
+    +'<div style="margin-top:10px"><label>Note</label><input type="text" id="ed-note" value="'+escHtml(t.note||'')+'"></div>';
+  if(cards.length)b+='<div style="margin-top:10px"><label>Paid by card</label><select id="ed-card"><option value="">— Cash / no card —</option>'+cards.map(function(c){return'<option value="'+c.id+'"'+(c.id===t.cardId?' selected':'')+'>'+escHtml(c.name)+'</option>';}).join('')+'</select></div>';
+  openEditModal('Edit item',b,'saveEditTx()');
+}
+function saveEditTx(){
+  const t=DB.transactions.find(function(x){return x.id===_editId;});if(!t)return closeEditModal();
+  const date=getDateField('ed-date'),amt=parseFloat(document.getElementById('ed-amt').value);
+  if(!date)return editFail('Enter a valid date (dd/mm/yyyy).');
+  if(!amt)return editFail('Enter an amount.');
+  t.date=date;t.amt=amt;t.cat=document.getElementById('ed-cat').value;t.note=document.getElementById('ed-note').value;
+  const cardEl=document.getElementById('ed-card');if(cardEl){if(cardEl.value)t.cardId=cardEl.value;else delete t.cardId;}
+  DB.transactions.sort(function(a,b){return a.date.localeCompare(b.date);});
+  save();checkGoals();closeEditModal();finishEdit(date);
+}
+function editIncome(id){
+  const i=DB.income.find(function(x){return x.id===id;});if(!i)return;_editId=id;
+  const b='<div class="form-row c2"><div><label>Date</label>'+dateFieldHtml('ed-date',i.date)+'</div><div><label>Amount (฿)</label><input type="number" id="ed-amt" step="0.01" value="'+i.amt+'"></div></div>'
+    +'<div style="margin-top:10px"><label>Source</label><select id="ed-src">'+optionsHtml(DB.incomeSources||[],i.src)+'</select></div>'
+    +'<div style="margin-top:10px"><label>Note</label><input type="text" id="ed-note" value="'+escHtml(i.note||'')+'"></div>';
+  openEditModal('Edit income',b,'saveEditIncome()');
+}
+function saveEditIncome(){
+  const i=DB.income.find(function(x){return x.id===_editId;});if(!i)return closeEditModal();
+  const date=getDateField('ed-date'),amt=parseFloat(document.getElementById('ed-amt').value);
+  if(!date)return editFail('Enter a valid date (dd/mm/yyyy).');
+  if(!amt)return editFail('Enter an amount.');
+  i.date=date;i.month=date.slice(0,7);i.amt=amt;i.src=document.getElementById('ed-src').value;i.note=document.getElementById('ed-note').value;
+  save();closeEditModal();finishEdit(date);
+}
+function editInvEntry(invId,entryId){
+  const iv=(DB.customInvestments||[]).find(function(x){return x.id===invId;});const e=iv&&iv.entries.find(function(x){return x.id===entryId;});if(!e)return;
+  _editInv=invId;_editId=entryId;
+  const b='<div class="form-row c2"><div><label>Date</label>'+dateFieldHtml('ed-date',e.date)+'</div><div><label>Amount paid (฿)</label><input type="number" id="ed-amt" step="0.01" value="'+(e.amount||0)+'"></div></div>'
+    +'<div style="margin-top:10px"><label>'+(isBTCInv(iv)?'Bitcoin (BTC)':'Units')+'</label><input type="number" id="ed-units" step="any" value="'+(e.units||0)+'"></div>'
+    +'<div style="margin-top:10px"><label>Note</label><input type="text" id="ed-note" value="'+escHtml(e.note||'')+'"></div>';
+  openEditModal('Edit entry',b,'saveEditInvEntry()');
+}
+function saveEditInvEntry(){
+  const iv=(DB.customInvestments||[]).find(function(x){return x.id===_editInv;});const e=iv&&iv.entries.find(function(x){return x.id===_editId;});if(!e)return closeEditModal();
+  const date=getDateField('ed-date');
+  if(!date)return editFail('Enter a valid date (dd/mm/yyyy).');
+  const amount=parseFloat(document.getElementById('ed-amt').value)||0,units=parseFloat(document.getElementById('ed-units').value)||0;
+  if(!amount&&!units)return editFail('Enter an amount or units.');
+  e.date=date;e.amount=amount;e.units=units;e.note=document.getElementById('ed-note').value;
+  iv.entries.sort(function(a,b){return a.date.localeCompare(b.date);});
+  save();checkGoals();closeEditModal();renderInvesting();toast('Saved','ok');
+}
+// If the edit moved the entry to another month, follow it so it does not seem to vanish.
+function finishEdit(date){
+  if(date.slice(0,7)!==activeMonth){activeMonth=date.slice(0,7);toast('Saved — moved to '+monthLabel(activeMonth),'ok');}else toast('Saved','ok');
+  renderMonthly();
+}
 function addTx(){
-  const date=document.getElementById('tx-date').value,amt=parseFloat(document.getElementById('tx-amt').value),cat=document.getElementById('tx-cat').value,note=document.getElementById('tx-note').value;
-  if(!date||!amt)return toast('Enter a date and amount','err');
+  const date=getDateField('tx-date'),amt=parseFloat(document.getElementById('tx-amt').value),cat=document.getElementById('tx-cat').value,note=document.getElementById('tx-note').value;
+  if(!date)return toast('Enter a valid date (dd/mm/yyyy)','err');if(!amt)return toast('Enter an amount','err');
   const cardEl=document.getElementById('tx-card'),cardId=cardEl?cardEl.value:'';const txObj={id:uid(),date,cat,amt,note};if(cardId)txObj.cardId=cardId;
   DB.transactions.push(txObj);DB.transactions.sort((a,b)=>a.date.localeCompare(b.date));save();checkGoals();renderMonthlyBody();
 }
 function delTx(id){DB.transactions=DB.transactions.filter(t=>t.id!==id);save();renderMonthlyBody();}
-function addIncome(){const date=document.getElementById('inc-date').value,amt=parseFloat(document.getElementById('inc-amt').value),src=document.getElementById('inc-src').value,note=document.getElementById('inc-note').value;if(!date||!amt)return toast('Enter a date and amount','err');DB.income.push({id:uid(),date,month:date.slice(0,7),src,amt,note});save();renderMonthlyBody();}
+function addIncome(){const date=getDateField('inc-date'),amt=parseFloat(document.getElementById('inc-amt').value),src=document.getElementById('inc-src').value,note=document.getElementById('inc-note').value;if(!date)return toast('Enter a valid date (dd/mm/yyyy)','err');if(!amt)return toast('Enter an amount','err');DB.income.push({id:uid(),date,month:date.slice(0,7),src,amt,note});save();renderMonthlyBody();}
 function delIncome(id){DB.income=DB.income.filter(i=>i.id!==id);save();renderMonthlyBody();}
 function saveNote(){DB.notes[activeMonth]={good:document.getElementById('note-good').value,improve:document.getElementById('note-improve').value};save();const el=document.getElementById('note-saved');if(el){el.textContent='Saved ✓';setTimeout(()=>{if(document.getElementById('note-saved'))document.getElementById('note-saved').textContent='';},2000);}}
 
@@ -1980,8 +2081,8 @@ function renderInvesting(){
     html+='<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="text" id="ci-link-'+iv.id+'" value="'+(iv.link||'')+'" placeholder="Chart/price link (optional)" style="flex:1;border:1px solid #e0ded8;border-radius:5px;padding:5px 8px;font-size:11px;outline:none"><button class="btn btn-ghost btn-sm" onclick="editInvLink(\''+iv.id+'\')" >Save link</button>';
     if(iv.link)html+='<a href="'+iv.link+'" target="_blank" rel="noopener" style="font-size:11px;color:#3b82f6;padding:4px 8px;border:1px solid #bfdbfe;border-radius:5px;text-decoration:none">🔗 Open</a>';html+='</div>';
     html+='<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:12px"><span style="color:#666">Invested: <strong>'+fmtFull(tot)+'</strong></span>';if(totU>0)html+='<span style="color:#666">Units: <strong>'+(hideAmounts?'•••':(isBTCInv(iv)?fmtBTC(totU):totU.toLocaleString()))+'</strong></span>';if(iv.pricePerUnit>0)html+='<span style="color:#666">Price/unit: <strong>'+fmtFull(iv.pricePerUnit)+'</strong></span>';if(curVal>0)html+='<span style="color:'+c+'">Est. value: <strong>'+fmtFull(curVal)+'</strong></span>';html+='</div>';
-    html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:10px;background:#f9f9f7;border-radius:8px"><div style="flex:1;min-width:90px"><label>Date</label><input type="date" id="ci-date-'+iv.id+'" value="'+new Date().toISOString().slice(0,10)+'"></div><div style="flex:1;min-width:70px"><label>Amount (฿)</label><input type="number" id="ci-amt-'+iv.id+'" placeholder="0" step="0.01"></div><div style="flex:1;min-width:60px"><label>Units (optional)</label><input type="number" id="ci-units-'+iv.id+'" placeholder="0" step="0.0001"></div><div style="flex:2;min-width:80px"><label>Note</label><input type="text" id="ci-note-'+iv.id+'" placeholder="note"></div><div style="display:flex;align-items:flex-end;gap:4px"><button class="btn btn-primary btn-sm" style="background:'+c+'" onclick="addInvEntry(\''+iv.id+'\')">+ Add</button></div></div>';
-    if(iv.entries.length>0){html+='<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Units</th><th>Note</th><th></th></tr></thead><tbody>';[...iv.entries].reverse().forEach(function(e){html+='<tr><td>'+e.date+'</td><td style="font-weight:600;color:'+c+'">'+fmtFull(e.amount)+'</td><td style="font-size:12px;color:#aaa">'+(e.units?(hideAmounts?'•••':(isBTCInv(iv)?fmtBTC(e.units):e.units.toLocaleString())):'—')+'</td><td style="font-size:11px;color:#999">'+(e.note||'')+'</td><td><button class="del-btn" onclick="delInvEntry(\''+iv.id+'\',\''+e.id+'\')">✕</button></td></tr>';});html+='</tbody></table></div>';}
+    html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:10px;background:#f9f9f7;border-radius:8px"><div style="flex:1;min-width:90px"><label>Date</label>'+dateFieldHtml('ci-date-'+iv.id,todayISO())+'</div><div style="flex:1;min-width:70px"><label>Amount (฿)</label><input type="number" id="ci-amt-'+iv.id+'" placeholder="0" step="0.01"></div><div style="flex:1;min-width:60px"><label>Units (optional)</label><input type="number" id="ci-units-'+iv.id+'" placeholder="0" step="0.0001"></div><div style="flex:2;min-width:80px"><label>Note</label><input type="text" id="ci-note-'+iv.id+'" placeholder="note"></div><div style="display:flex;align-items:flex-end;gap:4px"><button class="btn btn-primary btn-sm" style="background:'+c+'" onclick="addInvEntry(\''+iv.id+'\')">+ Add</button></div></div>';
+    if(iv.entries.length>0){html+='<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Units</th><th>Note</th><th></th></tr></thead><tbody>';[...iv.entries].reverse().forEach(function(e){html+='<tr><td>'+fmtDate(e.date)+'</td><td style="font-weight:600;color:'+c+'">'+fmtFull(e.amount)+'</td><td style="font-size:12px;color:#aaa">'+(e.units?(hideAmounts?'•••':(isBTCInv(iv)?fmtBTC(e.units):e.units.toLocaleString())):'—')+'</td><td style="font-size:11px;color:#999">'+(e.note||'')+'</td><td style="white-space:nowrap"><button class="edit-btn" title="Edit" onclick="editInvEntry(\''+iv.id+'\',\''+e.id+'\')">✎</button><button class="del-btn" onclick="delInvEntry(\''+iv.id+'\',\''+e.id+'\')">✕</button></td></tr>';});html+='</tbody></table></div>';}
     else{html+='<div style="color:#bbb;font-size:12px;text-align:center;padding:8px">No items yet</div>';}
     html+='</div>';
   });
@@ -1993,10 +2094,10 @@ function renderInvesting(){
 function addCustomInv(){const name=document.getElementById('ni-name').value.trim();if(!name)return toast('Enter a name','err');if(!DB.customInvestments)DB.customInvestments=[];DB.customInvestments.push({id:uid(),name,ticker:document.getElementById('ni-ticker').value.trim(),color:document.getElementById('ni-color').value,link:document.getElementById('ni-link').value.trim(),dcaAmount:0,pricePerUnit:0,entries:[]});save();renderInvesting();}
 function editInvLink(id){const iv=(DB.customInvestments||[]).find(i=>i.id===id);if(!iv)return;const el=document.getElementById('ci-link-'+id);if(el){iv.link=el.value.trim();save();renderInvesting();toast('Link saved','ok');}}
 function delCustomInv(id){DB.customInvestments=(DB.customInvestments||[]).filter(i=>i.id!==id);save();renderInvesting();}
-function addInvEntry(invId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(!iv)return;const date=document.getElementById('ci-date-'+invId).value,amount=parseFloat(document.getElementById('ci-amt-'+invId).value)||0;if(!date||!amount)return toast('Enter a date and amount','err');const units=parseFloat(document.getElementById('ci-units-'+invId).value)||0,note=document.getElementById('ci-note-'+invId).value;iv.entries.push({id:uid(),date,amount,units,note});iv.entries.sort((a,b)=>a.date.localeCompare(b.date));save();checkGoals();renderInvesting();}
+function addInvEntry(invId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(!iv)return;const date=getDateField('ci-date-'+invId),amount=parseFloat(document.getElementById('ci-amt-'+invId).value)||0;if(!date)return toast('Enter a valid date (dd/mm/yyyy)','err');if(!amount)return toast('Enter an amount','err');const units=parseFloat(document.getElementById('ci-units-'+invId).value)||0,note=document.getElementById('ci-note-'+invId).value;iv.entries.push({id:uid(),date,amount,units,note});iv.entries.sort((a,b)=>a.date.localeCompare(b.date));save();checkGoals();renderInvesting();}
 function delInvEntry(invId,entryId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(iv)iv.entries=iv.entries.filter(e=>e.id!==entryId);save();renderInvesting();}
 function setInvPrice(invId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(!iv)return;const pe=document.getElementById('ci-price-'+invId),de=document.getElementById('ci-dca-'+invId);if(pe)iv.pricePerUnit=parseFloat(pe.value)||0;if(de)iv.dcaAmount=parseFloat(de.value)||0;save();renderInvesting();}
-function autoInvDCA(invId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(!iv||!iv.dcaAmount)return toast('Set a DCA amount first','err');const today=new Date().toISOString().slice(0,10);const alreadyToday=iv.entries.find(e=>e.date===today&&Math.round(e.amount)===Math.round(iv.dcaAmount));if(alreadyToday){toast('Already logged today for '+iv.name,'err');return;}const dp=isBTCInv(iv)?1e8:1e4,price=invUnitPrice(iv);const units=price>0?Math.round((iv.dcaAmount/price)*dp)/dp:0;iv.entries.push({id:uid(),date:today,amount:iv.dcaAmount,units,note:'DCA Auto'});iv.entries.sort((a,b)=>a.date.localeCompare(b.date));save();checkGoals();renderInvesting();}
+function autoInvDCA(invId){const iv=(DB.customInvestments||[]).find(i=>i.id===invId);if(!iv||!iv.dcaAmount)return toast('Set a DCA amount first','err');const today=todayISO();const alreadyToday=iv.entries.find(e=>e.date===today&&Math.round(e.amount)===Math.round(iv.dcaAmount));if(alreadyToday){toast('Already logged today for '+iv.name,'err');return;}const dp=isBTCInv(iv)?1e8:1e4,price=invUnitPrice(iv);const units=price>0?Math.round((iv.dcaAmount/price)*dp)/dp:0;iv.entries.push({id:uid(),date:today,amount:iv.dcaAmount,units,note:'DCA Auto'});iv.entries.sort((a,b)=>a.date.localeCompare(b.date));save();checkGoals();renderInvesting();}
 
 // ─────────────────────────────────────────────────────
 // PAGE: NET WORTH
@@ -2208,7 +2309,7 @@ function checkGoals(){
   const total=portfolioTotal();const{emg,invVal,re}=getFireData();const es=DB.emergencySettings||{expense:15000,months:6};const emgTarget=es.expense*es.months;
   const recentMonths=[...new Set(DB.income.map(i=>i.month))].sort().slice(-3);const maxRecentInc=recentMonths.length>0?Math.max(...recentMonths.map(m=>incTotalM(m))):0;const sal=Math.max(parseFloat(latestPortfolioSnapshot()?.salary)||0,maxRecentInc);
   if(!DB.goals)DB.goals=DEFAULT_GOALS;if(!DB.goalHits)DB.goalHits={};
-  DB.goals.forEach(g=>{if(DB.goalHits[g.id])return;const target=g.cat==='emergency'?emgTarget:g.target;const v=g.cat==='emergency'?emg:resolveGoalValue(g,invVal,emg,re,sal,total);if(v>=target)DB.goalHits[g.id]=new Date().toISOString().slice(0,10);});
+  DB.goals.forEach(g=>{if(DB.goalHits[g.id])return;const target=g.cat==='emergency'?emgTarget:g.target;const v=g.cat==='emergency'?emg:resolveGoalValue(g,invVal,emg,re,sal,total);if(v>=target)DB.goalHits[g.id]=todayISO();});
   // Note: callers (addTx, addInvEntry, saveFireSnapshot etc.) call save() -- no need to call it here
 }
 function saveEmergencySettings(){if(!DB.emergencySettings)DB.emergencySettings={expense:15000,months:6};const exp=parseFloat(document.getElementById('emg-expense').value)||15000,months=Math.max(1,parseFloat(document.getElementById('emg-months').value)||6);DB.emergencySettings={expense:exp,months};save();renderGoals();}
@@ -2308,7 +2409,7 @@ function prefillGoalName(name){const el=document.getElementById('g-name');if(el)
 // Manually finish the active target in its chain (works even if the
 // numeric value hasn't technically reached it yet) and reveal the next
 // target in that same-name chain, if any.
-function markGoalDone(id){if(!DB.goalHits)DB.goalHits={};DB.goalHits[id]=new Date().toISOString().slice(0,10);save();renderGoals();toast('Goal completed','ok');}
+function markGoalDone(id){if(!DB.goalHits)DB.goalHits={};DB.goalHits[id]=todayISO();save();renderGoals();toast('Goal completed','ok');}
 function unmarkGoalDone(id){if(DB.goalHits)delete DB.goalHits[id];save();renderGoals();}
 function saveGoalEdit(id){const g=(DB.goals||[]).find(g=>g.id===id);if(!g)return;const ne=document.getElementById('ge-name-'+id),te=document.getElementById('ge-target-'+id),no=document.getElementById('ge-note-'+id),se=document.getElementById('ge-src-'+id),ce=document.getElementById('ge-cat-'+id),me=document.getElementById('ge-manual-'+id);if(ne&&ne.value.trim())g.name=ne.value.trim();if(te&&parseFloat(te.value))g.target=parseFloat(te.value);if(no)g.note=no.value;if(se)g.source=se.value;if(ce)g.cat=ce.value;if(me)g.manualValue=parseFloat(me.value)||0;save();checkGoals();renderGoals();}
 function addGoal(){const name=document.getElementById('g-name').value.trim(),target=parseFloat(document.getElementById('g-target').value)||0,cat=document.getElementById('g-cat').value,note=document.getElementById('g-note').value;if(!name||!target)return;if(!DB.goals)DB.goals=[];const srcs=getGoalSources(name),hasMatch=srcs.some(s=>s.v==='asset'||s.v==='investment');const src=hasMatch?'auto':'manual';DB.goals.push({id:uid(),name,target,cat,note,source:src,manualValue:0,custom:true});save();renderGoals();if(!hasMatch)toast('','ok');}
@@ -2494,7 +2595,7 @@ function renderPhotoImportModal(){
   _photoImportRows.forEach(function(r,i){
     h+='<div style="display:flex;gap:5px;align-items:center;padding:7px 0;border-bottom:1px solid #f0efe8;flex-wrap:wrap">';
     h+='<input type="checkbox" '+(r.include?'checked':'')+' onchange="_photoImportRows['+i+'].include=this.checked">';
-    h+='<input type="date" value="'+r.date+'" style="width:118px;font-size:11px;border:1px solid #e0ded8;border-radius:5px;padding:4px" onchange="_photoImportRows['+i+'].date=this.value">';
+    h+='<input type="text" value="'+isoToDMY(r.date)+'" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" style="width:100px;font-size:11px;border:1px solid #e0ded8;border-radius:5px;padding:4px" oninput="maskDate(this);var d=dmyToISO(this.value);if(d)_photoImportRows['+i+'].date=d">';
     h+='<select style="flex:1;min-width:110px;font-size:11px;border:1px solid #e0ded8;border-radius:5px;padding:4px" onchange="_photoImportRows['+i+'].cat=this.value">'+ALL_CATS.map(function(c){return'<option value="'+c+'"'+(c===r.cat?' selected':'')+'>'+(CAT_MAP[c]||c)+'</option>';}).join('')+'</select>';
     h+='<input type="text" value="'+(r.note||'').replace(/"/g,'&quot;')+'" placeholder="Note" style="flex:1;min-width:80px;font-size:11px;border:1px solid #e0ded8;border-radius:5px;padding:4px" onchange="_photoImportRows['+i+'].note=this.value">';
     h+='<input type="number" value="'+r.amt+'" style="width:80px;font-size:11px;border:1px solid #e0ded8;border-radius:5px;padding:4px" onchange="_photoImportRows['+i+'].amt=parseFloat(this.value)||0">';
@@ -2530,7 +2631,7 @@ function importCSV(){
 // ─────────────────────────────────────────────────────
 function showDataModal(){navigate('profile');}
 function closeDataModal(){}
-function exportData(){const a=document.createElement('a');a.href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(DB,null,2));a.download='finance_backup_'+new Date().toISOString().slice(0,10)+'.json';a.click();}
+function exportData(){const a=document.createElement('a');a.href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(DB,null,2));a.download='finance_backup_'+todayISO()+'.json';a.click();}
 // ─────────────────────────────────────────────────────
 // SECTION: EXCEL EXPORT (.xlsx)
 // This is the "no lock-in" exit path: everything in DB gets turned
@@ -2588,14 +2689,14 @@ function exportExcel(){
   (DB.creditCards||[]).forEach(function(c){ccRows.push([c.name,parseFloat(c.limit)||0,c.statementDay,c.dueDay,c.note||'']);});
   addSheet(ccRows,'Credit Cards');
 
-  XLSX.writeFile(wb,'finance_export_'+new Date().toISOString().slice(0,10)+'.xlsx');
+  XLSX.writeFile(wb,'finance_export_'+todayISO()+'.xlsx');
   closeDataModal();
   toast('Excel downloaded','ok');
 }
 function importData(){const inp=document.createElement('input');inp.type='file';inp.accept='.json';inp.onchange=function(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=function(ev){try{const imp=JSON.parse(ev.target.result);if(typeof imp!=='object'||Array.isArray(imp))return toast('Invalid backup file','err');if(!dbKey)return toast('Please sign in first','err');DB=_sanitizeDB(imp);save();toast('Import complete ✓ — '+((imp.transactions||[]).length)+' items','ok');navigate('dashboard');}catch(err){console.error('Import error:',err);toast('Invalid or damaged file','err');}};r.readAsText(f,'utf-8');};inp.click();}
 function reportCSS(){return 'body{font-family:system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 20px;color:#1a1917;background:#f9f8f5}h1{color:#F7931A;border-bottom:2px solid #F7931A;padding-bottom:8px}h2{color:#555;margin:28px 0 10px;font-size:15px;text-transform:uppercase;letter-spacing:.06em}table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px}th{background:#f0efe8;padding:7px 10px;text-align:left;font-size:11px;text-transform:uppercase;color:#777}td{padding:7px 10px;border-bottom:1px solid #ece9e1}.summary{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px}.s-card{background:#fff;border:1px solid #e8e6e0;border-radius:8px;padding:12px 16px;min-width:120px}.s-label{font-size:11px;color:#999;text-transform:uppercase}.s-val{font-size:20px;font-weight:700}pre{background:#fff;border:1px solid #e8e6e0;border-radius:8px;padding:14px;white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.6}';}
 function exportMonthlyReport(){const month=document.getElementById('exp-month').value;const txs=txM(month),incs=incM(month),notes=DB.notes[month]||{};const sp=spentM(month),inv=investM(month),inc=incTotalM(month);const snap=DB.portfolio.find(p=>p.date===month)||latestPortfolioSnapshot();let body='<h1>Finance report — '+monthLabel(month)+'</h1><p style="color:#aaa;font-size:12px">Generated: '+new Date().toLocaleString()+' · Account: '+currentUsername+'</p><div class="summary"><div class="s-card"><div class="s-label">Income</div><div class="s-val" style="color:#16a34a">฿'+Math.round(inc).toLocaleString()+'</div></div><div class="s-card"><div class="s-label">Spending</div><div class="s-val" style="color:#dc2626">฿'+Math.round(sp).toLocaleString()+'</div></div><div class="s-card"><div class="s-label">Invested</div><div class="s-val" style="color:#F7931A">฿'+Math.round(inv).toLocaleString()+'</div></div><div class="s-card"><div class="s-label">Left over</div><div class="s-val">฿'+Math.round(inc-sp-inv).toLocaleString()+'</div></div></div>';body+='<h2>Income</h2><table><thead><tr><th>Date</th><th>Source</th><th>Amount</th><th>Note</th></tr></thead><tbody>';incs.forEach(function(i){body+='<tr><td>'+i.date+'</td><td>'+i.src+'</td><td>฿'+Math.round(i.amt).toLocaleString()+'</td><td>'+(i.note||'')+'</td></tr>';});if(incs.length===0)body+='<tr><td colspan="4" style="color:#bbb">No income</td></tr>';body+='</tbody></table>';body+='<h2>Expenses</h2><table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Note</th></tr></thead><tbody>';txs.forEach(function(t){body+='<tr><td>'+t.date+'</td><td>'+(CAT_MAP[t.cat]||t.cat)+'</td><td>฿'+Math.round(t.amt).toLocaleString()+'</td><td>'+(t.note||'')+'</td></tr>';});if(txs.length===0)body+='<tr><td colspan="4" style="color:#bbb">No items</td></tr>';body+='</tbody></table>';body+='<h2>Budget plan</h2><table><thead><tr><th>Category</th><th>Item</th><th>Budget</th></tr></thead><tbody>';getBudgetForMonth(month).forEach(function(b){body+='<tr><td>'+b.cat+'</td><td>'+b.item+'</td><td>฿'+Math.round(b.alloc).toLocaleString()+'</td></tr>';});body+='</tbody></table>';if(snap){body+='<h2>Portfolio snapshot ('+snap.date+')</h2><table><thead><tr><th>Assets</th><th>Value</th></tr></thead><tbody>';[['Investments',snap.investments],['Emergency Fund',snap.emergency],['Gold',snap.gold],['RMF/SSF',snap.rmf],['Real Estate Fund',snap.realEstate]].forEach(function(r){body+='<tr><td>'+r[0]+'</td><td>฿'+Math.round(r[1]||0).toLocaleString()+'</td></tr>';});body+='</tbody></table>';}if(notes.good)body+='<h2>What went well</h2><pre>'+notes.good+'</pre>';if(notes.improve)body+='<h2>To improve</h2><pre>'+notes.improve+'</pre>';const html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Finance report — '+monthLabel(month)+'</title><style>'+reportCSS()+'</style></head><body>'+body+'</body></html>';const a=document.createElement('a');a.href='data:text/html;charset=utf-8,'+encodeURIComponent(html);a.download='finance_'+month+'.html';a.click();closeDataModal();}
-function exportReadableArchive(){const months=[...new Set([...DB.transactions.map(t=>t.date.slice(0,7)),...DB.income.map(i=>i.month)])].sort().reverse();let body='<h1>Finance archive</h1><p style="color:#aaa;font-size:12px">Generated: '+new Date().toLocaleString()+' · read-only</p>';const latest=latestPortfolioSnapshot();if(latest){body+='<h2>Latest portfolio ('+latest.date+')</h2><div class="summary">';[['Investments',latest.investments,'#F7931A'],['Emergency Fund',latest.emergency,'#3b82f6'],['Gold',latest.gold,'#ca8a04'],['RMF',latest.rmf,'#6b7280'],['Real estate fund',latest.realEstate,'#8b5cf6']].forEach(function(r){body+='<div class="s-card"><div class="s-label">'+r[0]+'</div><div class="s-val" style="color:'+r[2]+'">฿'+Math.round(r[1]||0).toLocaleString()+'</div></div>';});body+='</div>';}months.forEach(function(m){const txs=txM(m),incs=incM(m);if(txs.length===0&&incs.length===0)return;body+='<h2>'+monthLabel(m)+'</h2><div class="summary"><div class="s-card"><div class="s-label">Income</div><div class="s-val" style="color:#16a34a">฿'+Math.round(incTotalM(m)).toLocaleString()+'</div></div><div class="s-card"><div class="s-label">Spending</div><div class="s-val" style="color:#dc2626">฿'+Math.round(spentM(m)).toLocaleString()+'</div></div></div>';if(incs.length>0){body+='<table><thead><tr><th>Date</th><th>Source</th><th>Amount</th></tr></thead><tbody>';incs.forEach(function(i){body+='<tr><td>'+i.date+'</td><td>'+i.src+'</td><td>฿'+Math.round(i.amt).toLocaleString()+'</td></tr>';});body+='</tbody></table>';}if(txs.length>0){body+='<table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Note</th></tr></thead><tbody>';txs.forEach(function(t){body+='<tr><td>'+t.date+'</td><td>'+(CAT_MAP[t.cat]||t.cat)+'</td><td>฿'+Math.round(t.amt).toLocaleString()+'</td><td>'+(t.note||'')+'</td></tr>';});body+='</tbody></table>';}const nt=DB.notes[m];if(nt&&nt.good)body+='<p><strong>What went well:</strong><br>'+nt.good.replace(/\n/g,'<br>')+'</p>';if(nt&&nt.improve)body+='<p><strong>To improve:</strong><br>'+nt.improve.replace(/\n/g,'<br>')+'</p>';});const html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Finance archive</title><style>'+reportCSS()+'</style></head><body>'+body+'</body></html>';const a=document.createElement('a');a.href='data:text/html;charset=utf-8,'+encodeURIComponent(html);a.download='finance_archive_'+new Date().toISOString().slice(0,10)+'.html';a.click();closeDataModal();}
+function exportReadableArchive(){const months=[...new Set([...DB.transactions.map(t=>t.date.slice(0,7)),...DB.income.map(i=>i.month)])].sort().reverse();let body='<h1>Finance archive</h1><p style="color:#aaa;font-size:12px">Generated: '+new Date().toLocaleString()+' · read-only</p>';const latest=latestPortfolioSnapshot();if(latest){body+='<h2>Latest portfolio ('+latest.date+')</h2><div class="summary">';[['Investments',latest.investments,'#F7931A'],['Emergency Fund',latest.emergency,'#3b82f6'],['Gold',latest.gold,'#ca8a04'],['RMF',latest.rmf,'#6b7280'],['Real estate fund',latest.realEstate,'#8b5cf6']].forEach(function(r){body+='<div class="s-card"><div class="s-label">'+r[0]+'</div><div class="s-val" style="color:'+r[2]+'">฿'+Math.round(r[1]||0).toLocaleString()+'</div></div>';});body+='</div>';}months.forEach(function(m){const txs=txM(m),incs=incM(m);if(txs.length===0&&incs.length===0)return;body+='<h2>'+monthLabel(m)+'</h2><div class="summary"><div class="s-card"><div class="s-label">Income</div><div class="s-val" style="color:#16a34a">฿'+Math.round(incTotalM(m)).toLocaleString()+'</div></div><div class="s-card"><div class="s-label">Spending</div><div class="s-val" style="color:#dc2626">฿'+Math.round(spentM(m)).toLocaleString()+'</div></div></div>';if(incs.length>0){body+='<table><thead><tr><th>Date</th><th>Source</th><th>Amount</th></tr></thead><tbody>';incs.forEach(function(i){body+='<tr><td>'+i.date+'</td><td>'+i.src+'</td><td>฿'+Math.round(i.amt).toLocaleString()+'</td></tr>';});body+='</tbody></table>';}if(txs.length>0){body+='<table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Note</th></tr></thead><tbody>';txs.forEach(function(t){body+='<tr><td>'+t.date+'</td><td>'+(CAT_MAP[t.cat]||t.cat)+'</td><td>฿'+Math.round(t.amt).toLocaleString()+'</td><td>'+(t.note||'')+'</td></tr>';});body+='</tbody></table>';}const nt=DB.notes[m];if(nt&&nt.good)body+='<p><strong>What went well:</strong><br>'+nt.good.replace(/\n/g,'<br>')+'</p>';if(nt&&nt.improve)body+='<p><strong>To improve:</strong><br>'+nt.improve.replace(/\n/g,'<br>')+'</p>';});const html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Finance archive</title><style>'+reportCSS()+'</style></head><body>'+body+'</body></html>';const a=document.createElement('a');a.href='data:text/html;charset=utf-8,'+encodeURIComponent(html);a.download='finance_archive_'+todayISO()+'.html';a.click();closeDataModal();}
 
 // ─────────────────────────────────────────────────────
 // SECTION: ACCOUNT MODAL
