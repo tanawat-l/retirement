@@ -428,8 +428,8 @@ input[type=email]{border:1.5px solid #e6e3dc;border-radius:12px;padding:10px 12p
 /* date field + edit button */
 .dfield{position:relative;display:flex;align-items:center}
 .dfield input[type=text]{padding-right:36px;width:100%}
-.dpick{position:absolute;right:4px;background:none;border:none;cursor:pointer;font-size:15px;padding:4px 6px;line-height:1}
-.dnative{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
+.dpick{position:absolute;right:8px;font-size:15px;line-height:1;pointer-events:none}
+.dnative{position:absolute;right:0;top:0;width:40px;height:100%;opacity:0;cursor:pointer;border:0;padding:0;margin:0;font-size:16px;-webkit-appearance:none;appearance:none}
 .edit-btn{background:none;border:1px solid var(--line);border-radius:8px;padding:3px 9px;font-size:12px;cursor:pointer;margin-right:4px;color:var(--muted)}
 .edit-btn:hover{background:var(--bg);color:var(--ink)}
 </style>
@@ -1970,17 +1970,18 @@ function dmyToISO(txt){
 }
 // New entries default to today when you are looking at the current month, otherwise the 1st of that month.
 function defaultDateISO(month){return month===todayISO().slice(0,7)?todayISO():month+'-01';}
-function dateFieldHtml(id,iso){
-  return'<div class="dfield"><input type="text" id="'+id+'" inputmode="numeric" autocomplete="off" placeholder="dd/mm/yyyy" maxlength="10" value="'+isoToDMY(iso)+'" oninput="maskDate(this)"><button type="button" class="dpick" tabindex="-1" title="Pick a date" onclick="pickDate(\''+id+'\')">&#x1F4C5;</button><input type="date" id="'+id+'-native" class="dnative" tabindex="-1" onchange="nativeDatePicked(\''+id+'\',this.value)"></div>';
+// The invisible native date input sits on top of the calendar icon, so a tap/click lands on the real
+// control (that is what makes the picker open on iPhone/Android); typing dd/mm/yyyy still works.
+// cb (optional) = name of a global function called with the field id whenever the date changes.
+function dateFieldHtml(id,iso,cb,style){
+  return'<div class="dfield"><input type="text" id="'+id+'" inputmode="numeric" autocomplete="off" placeholder="dd/mm/yyyy" maxlength="10" value="'+isoToDMY(iso)+'"'+(cb?' data-cb="'+cb+'"':'')+(style?' style="'+style+'"':'')+' oninput="maskDate(this);dfChanged(\''+id+'\')"><span class="dpick" aria-hidden="true">&#x1F4C5;</span><input type="date" id="'+id+'-native" class="dnative" aria-label="Pick a date" tabindex="-1" onpointerdown="syncNativeDate(\''+id+'\')" onfocus="syncNativeDate(\''+id+'\')" onclick="openNativePicker(this)" onchange="nativeDatePicked(\''+id+'\',this.value)" oninput="nativeDatePicked(\''+id+'\',this.value)"></div>';
 }
 function maskDate(el){const v=el.value.replace(/\D/g,'').slice(0,8);let o=v.slice(0,2);if(v.length>2)o+='/'+v.slice(2,4);if(v.length>4)o+='/'+v.slice(4);el.value=o;}
 function getDateField(id){const el=document.getElementById(id);return el?dmyToISO(el.value):'';}
-function pickDate(id){
-  const n=document.getElementById(id+'-native'),t=document.getElementById(id);if(!n||!t)return;
-  n.value=dmyToISO(t.value)||todayISO();
-  try{if(n.showPicker)n.showPicker();else{n.focus();n.click();}}catch(e){n.focus();n.click();}
-}
-function nativeDatePicked(id,iso){const t=document.getElementById(id);if(t&&iso)t.value=isoToDMY(iso);}
+function dfChanged(id){const el=document.getElementById(id);const cb=el&&el.getAttribute('data-cb');if(cb&&typeof window[cb]==='function')window[cb](id);}
+function syncNativeDate(id){const n=document.getElementById(id+'-native'),t=document.getElementById(id);if(n&&t)n.value=dmyToISO(t.value)||todayISO();}
+function openNativePicker(n){try{if(n&&n.showPicker)n.showPicker();}catch(e){}}
+function nativeDatePicked(id,iso){const t=document.getElementById(id);if(t&&iso){t.value=isoToDMY(iso);dfChanged(id);}}
 
 // ── Edit an entry after adding it ──
 let _editId=null,_editInv=null;
@@ -2456,6 +2457,97 @@ function _thaiMonthRegex(){return/(ม\.?ค\.?|ก\.?พ\.?|มี\.?ค\.?|เ
 function _thaiSkeleton(s){
   return (s||'').normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g,'');
 }
+// ── Payment slips (K+ and Make by KBank): read only the baht amount and the date ──
+// _thaiSkeleton strips vowel/tone marks (e.g. ิ ี ่ ์), so the words we look for must go through the same filter.
+function _slipNorm(s){return _thaiSkeleton(s).replace(/\u0E33/g,'\u0E32');}
+const _SLIP_DONE=_slipNorm('สำเร็จ'),_SLIP_FEE=_slipNorm('ธรรมเนียม'),_SLIP_AMT=_slipNorm('จำนวน'),_SLIP_KPLUS=['จ่ายบิล','โอนเงิน','ธรรมเนียม','เลขที่รายการ','จำนวน'].map(_slipNorm);
+const _EN_MONTHS={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+function _isoFrom(y,mo,d){if(!(y>=2000&&y<=2200&&mo>=1&&mo<=12&&d>=1&&d<=new Date(y,mo,0).getDate()))return null;return y+'-'+pad2(mo)+'-'+pad2(d);}
+// OCR often adds a stray mark/letter next to the month (e.g. "ธส.ค."), so match leniently.
+function _slipThaiMonth(tok){
+  const raw=(tok||'').replace(/[\s.]/g,'');
+  if(THAI_MONTH_ABBR[raw])return THAI_MONTH_ABBR[raw];
+  const t=_thaiSkeleton(raw);
+  if(t!=='มค'&&THAI_MONTH_ABBR[t])return THAI_MONTH_ABBR[t]; // "มค" is ambiguous (ม.ค. / มี.ค.) once vowel marks are stripped
+  if(t.indexOf('ธ')>-1)return 12;                            // ธ only occurs in ธ.ค. (December)
+  return 0;
+}
+// date: "03 Dec 2026 12:04"  or  "3 ธ.ค. 69 12:26 น." (Buddhist-era year, usually 2 digits)
+function _slipDateOf(raw){
+  let date=null;
+  const en=raw.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{4})/i);
+  if(en)date=_isoFrom(+en[3],_EN_MONTHS[en[2].toLowerCase()],+en[1]);
+  if(!date){
+    const th=raw.match(/(\d{1,2})\s*([ก-๙.\s]{2,8}?)\s*(\d{2,4})\s+\d{1,2}[:.]\d{2}/);
+    if(th){const mo=_slipThaiMonth(th[2]);let y=+th[3];y=y<100?y+2500-543:(y>2400?y-543:y);if(mo)date=_isoFrom(y,mo,+th[1]);}
+  }
+  if(date&&date>todayISO())date=null; // a slip cannot be from the future: the month/year was misread
+  return date;
+}
+// Several OCR readings of the same date: the most common one wins; on a tie the later (zoomed-in) reading wins.
+function _voteDate(list){
+  const c={};list.forEach(function(d){if(d)c[d]=(c[d]||0)+1;});
+  let best=null,n=0;list.forEach(function(d){if(d&&c[d]>=n){best=d;n=c[d];}});
+  // The OCR reads ธ.ค. (Dec) as ส.ค. (Aug) but never the other way round, so one December reading beats August readings.
+  if(best&&best.slice(5,7)==='08'){const dec=best.slice(0,5)+'12'+best.slice(7);if(c[dec]){best=dec;n=c[dec]+1;}}
+  return{date:best,votes:n,total:list.filter(Boolean).length};
+}
+function parseSlipText(text){
+  const raw=String(text||'');
+  const sk=_slipNorm(raw);
+  // the OCR often puts the logo text between "TRANSFER" and "COMPLETED", so match the pieces separately
+  const make=/\bCOMPLETED\b/i.test(raw)&&(/Transaction\s*ID/i.test(raw)||/KBank/i.test(raw)||/\bAmount\b/i.test(raw));
+  const kplus=sk.indexOf(_SLIP_DONE)>-1&&_SLIP_KPLUS.some(function(w){return sk.indexOf(w)>-1;});
+  if(!make&&!kplus)return null;
+  const date=_slipDateOf(raw);
+  // amount: the number after "Amount" / "จำนวน"; otherwise the last non-zero figure before the 0.00 fee
+  const lines=raw.split(/\r?\n/),decRe=/(\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?!\d)/;
+  let amt=0;
+  for(let i=0;i<lines.length&&!amt;i++){
+    if(!(/Amount/i.test(lines[i])||_slipNorm(lines[i]).indexOf(_SLIP_AMT)>-1))continue;
+    for(let j=i;j<Math.min(i+7,lines.length);j++){
+      if(j>i&&(/\bFee\b/i.test(lines[j])||_slipNorm(lines[j]).indexOf(_SLIP_FEE)>-1))break;
+      const m=lines[j].match(decRe);
+      if(m){const v=parseFloat(m[0].replace(/,/g,''));if(v>0){amt=v;break;}}
+    }
+  }
+  if(!amt){
+    const all=(raw.match(/(\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?!\d)/g)||[]).map(function(x){return parseFloat(x.replace(/,/g,''));});
+    const feeAt=all.indexOf(0);const pool=feeAt>0?all.slice(0,feeAt):all;
+    for(let k=pool.length-1;k>=0;k--){if(pool[k]>0){amt=pool[k];break;}}
+  }
+  return{date:date,cat:'Other',note:'',amt:amt,warn:!date||!amt,kind:make?'make':'kplus'};
+}
+// Grayscale + contrast stretch (1st..99th percentile). K+ slips have a textured background that confuses
+// the OCR; this makes the Thai month and the amount readable.
+function _preprocessForOcr(px){
+  const n=px.length>>2,g=new Uint8Array(n),hist=new Uint32Array(256);
+  for(let i=0,p=0;i<n;i++,p+=4){const v=(px[p]*299+px[p+1]*587+px[p+2]*114)/1000|0;g[i]=v;hist[v]++;}
+  let lo=0,hi=255,acc=0;
+  for(let v=0;v<256;v++){acc+=hist[v];if(acc>=n*0.01){lo=v;break;}}
+  acc=0;for(let v=0;v<256;v++){acc+=hist[v];if(acc>=n*0.99){hi=v;break;}}
+  if(hi-lo<20){lo=0;hi=255;}
+  const sc=255/(hi-lo);
+  for(let i=0,p=0;i<n;i++,p+=4){let v=((g[i]-lo)*sc)|0;if(v<0)v=0;else if(v>255)v=255;px[p]=px[p+1]=px[p+2]=v;px[p+3]=255;}
+}
+async function _prepImage(file,crop){
+  try{
+    let bmp;
+    if(window.createImageBitmap){bmp=await createImageBitmap(file);}
+    else{
+      const url=await new Promise(function(res,rej){const r=new FileReader();r.onload=function(){res(r.result);};r.onerror=rej;r.readAsDataURL(file);});
+      bmp=await new Promise(function(res,rej){const im=new Image();im.onload=function(){res(im);};im.onerror=rej;im.src=url;});
+    }
+    // crop = {top,height,width (fractions of the image), scale}: used to zoom in on the slip's date line
+    let sx=0,sy=0,sw=bmp.width,sh=bmp.height,cw,ch;
+    if(crop){sy=Math.round(bmp.height*crop.top);sh=Math.round(bmp.height*crop.height);sw=Math.round(bmp.width*(crop.width||1));cw=Math.round(sw*(crop.scale||1));ch=Math.round(sh*(crop.scale||1));}
+    else{const sc=Math.min(1,2600/Math.max(bmp.width,bmp.height));cw=Math.round(bmp.width*sc);ch=Math.round(bmp.height*sc);}
+    const c=document.createElement('canvas');c.width=cw;c.height=ch;
+    const ctx=c.getContext('2d');ctx.imageSmoothingQuality='high';ctx.drawImage(bmp,sx,sy,sw,sh,0,0,cw,ch);
+    const id=ctx.getImageData(0,0,cw,ch);_preprocessForOcr(id.data);ctx.putImageData(id,0,0);
+    return await new Promise(function(res){c.toBlob(function(b){res(b||file);},'image/png');});
+  }catch(e){console.warn('Image clean-up skipped:',e);return file;}
+}
 function parsePhotoOcrText(fullText){
   const lines=fullText.split(/\r?\n/).map(function(l){return l.trim();}).filter(function(l){return l.length>0;});
   let curYear=new Date().getFullYear(),curMonth=new Date().getMonth()+1;
@@ -2542,14 +2634,33 @@ async function importPhoto(){
   let worker=null;
   try{
     worker=await Tesseract.createWorker(['tha','eng'],1,{logger:function(m){console.log('OCR:',m);}});
-    let fullText='';
-    for(const file of files){
-      const result=await worker.recognize(file);
-      fullText+=result.data.text+'\n\n';
+    let fullText='',statementText='';const rows=[];
+    for(let fi=0;fi<files.length;fi++){
+      if(files.length>1)toast('Reading image '+(fi+1)+' of '+files.length+'…','ok');
+      let text=(await worker.recognize(files[fi])).data.text;
+      let slip=parseSlipText(text);
+      // K+ slips (and any slip missing its date/amount) are read again on a cleaned-up copy of the image
+      if(slip&&(slip.kind==='kplus'||slip.warn)){
+        const text2=(await worker.recognize(await _prepImage(files[fi]))).data.text;
+        const slip2=parseSlipText(text2);
+        if(slip2&&(slip.kind==='kplus'||(!slip2.warn||slip2.amt>slip.amt))){slip=slip2;text=text2;}
+        if(slip.kind==='kplus'){
+          // The Thai month is what the OCR misreads (ธ.ค. vs ส.ค.): read the header zoomed in as well and let the readings vote
+          const votes=[slip.date];
+          for(const crop of [{top:0.03,height:0.14,width:0.8,scale:2},{top:0.07,height:0.10,width:0.8,scale:2}]){
+            const t3=(await worker.recognize(await _prepImage(files[fi],crop))).data.text;
+            votes.push(_slipDateOf(t3));
+          }
+          const v=_voteDate(votes);
+          if(v.date){slip.date=v.date;slip.warn=!slip.amt||(v.votes<2&&v.total>1);}
+        }
+      }
+      fullText+='--- image '+(fi+1)+' ---\n'+text+'\n\n';
+      if(slip)rows.push(slip);else statementText+=text+'\n\n';
     }
-    const rows=parsePhotoOcrText(fullText);
+    if(statementText.trim())parsePhotoOcrText(statementText).forEach(function(r){rows.push(r);});
     _lastOcrRawText=fullText;
-    if(rows.length===0){toast('No matching categories found — raw OCR text shown below','err');showOcrRawTextModal(fullText);}
+    if(rows.length===0){toast('Nothing recognised — raw OCR text shown below','err');showOcrRawTextModal(fullText);}
     else showPhotoImportPreview(rows);
   }catch(e){
     console.error('OCR error:',e);
@@ -2577,13 +2688,13 @@ function closeOcrRawTextModal(){const m=document.getElementById('ocr-raw-modal')
 let _lastOcrRawText='';
 let _photoImportRows=[];
 function showPhotoImportPreview(rows){
-  _photoImportRows=rows.map(function(r){return{
-    date:(r.date&&/^\d{4}-\d{2}-\d{2}$/.test(r.date))?r.date:(activeMonth+'-01'),
-    cat:ALL_CATS.includes(r.cat)?r.cat:'Other',
-    note:r.note||'',
-    amt:parseFloat(r.amt)||0,
-    include:true
-  };});
+  _photoImportRows=rows.map(function(r){
+    const date=(r.date&&/^\d{4}-\d{2}-\d{2}$/.test(r.date))?r.date:defaultDateISO(activeMonth);
+    const amt=parseFloat(r.amt)||0;
+    // same date + amount already saved: probably this slip was imported before, so leave it unticked
+    const dup=amt>0&&DB.transactions.some(function(t){return t.date===date&&Math.abs((parseFloat(t.amt)||0)-amt)<0.005;});
+    return{date:date,cat:ALL_CATS.includes(r.cat)?r.cat:'Other',note:r.note||'',amt:amt,include:amt>0&&!dup,dup:dup,warn:!!r.warn||amt<=0};
+  });
   renderPhotoImportModal();
 }
 function renderPhotoImportModal(){
@@ -2593,12 +2704,14 @@ function renderPhotoImportModal(){
   h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><div style="font-size:16px;font-weight:700">📷 Review photo import (OCR)</div><button onclick="closePhotoImportModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#aaa">✕</button></div>';
   h+='<div style="font-size:11px;color:#888;margin-bottom:10px">Found '+_photoImportRows.length+' possible items from OCR — uncheck wrong ones and fix category/amount <a href="#" onclick="showOcrRawTextModal(_lastOcrRawText);return false;" style="color:#F7931A">View raw OCR text</a></div>';
   _photoImportRows.forEach(function(r,i){
-    h+='<div style="display:flex;gap:5px;align-items:center;padding:7px 0;border-bottom:1px solid #f0efe8;flex-wrap:wrap">';
+    h+='<div style="display:flex;gap:5px;align-items:center;padding:7px 4px;border-bottom:1px solid #f0efe8;flex-wrap:wrap;'+(r.warn?'background:#fffbeb;border-radius:8px':'')+'">';
     h+='<input type="checkbox" '+(r.include?'checked':'')+' onchange="_photoImportRows['+i+'].include=this.checked">';
-    h+='<input type="text" value="'+isoToDMY(r.date)+'" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" style="width:100px;font-size:11px;border:1px solid #e0ded8;border-radius:5px;padding:4px" oninput="maskDate(this);var d=dmyToISO(this.value);if(d)_photoImportRows['+i+'].date=d">';
+    h+=dateFieldHtml('pi-date-'+i,r.date,'photoDateChanged','width:118px;font-size:11px;border:1px solid #e0ded8;border-radius:5px;padding:4px 24px 4px 6px');
     h+='<select style="flex:1;min-width:110px;font-size:11px;border:1px solid #e0ded8;border-radius:5px;padding:4px" onchange="_photoImportRows['+i+'].cat=this.value">'+ALL_CATS.map(function(c){return'<option value="'+c+'"'+(c===r.cat?' selected':'')+'>'+(CAT_MAP[c]||c)+'</option>';}).join('')+'</select>';
     h+='<input type="text" value="'+(r.note||'').replace(/"/g,'&quot;')+'" placeholder="Note" style="flex:1;min-width:80px;font-size:11px;border:1px solid #e0ded8;border-radius:5px;padding:4px" onchange="_photoImportRows['+i+'].note=this.value">';
     h+='<input type="number" value="'+r.amt+'" style="width:80px;font-size:11px;border:1px solid #e0ded8;border-radius:5px;padding:4px" onchange="_photoImportRows['+i+'].amt=parseFloat(this.value)||0">';
+    if(r.dup)h+='<div style="width:100%;font-size:10px;color:#b45309;padding-left:24px">Same date and amount already added — tick it only if it is a different payment</div>';
+    else if(r.warn)h+='<div style="width:100%;font-size:10px;color:#b45309;padding-left:24px">Check the date and amount</div>';
     h+='</div>';
   });
   const total=_photoImportRows.filter(function(r){return r.include;}).reduce(function(s,r){return s+r.amt;},0);
@@ -2607,6 +2720,7 @@ function renderPhotoImportModal(){
   h+='</div></div>';
   document.body.insertAdjacentHTML('beforeend',h);
 }
+function photoDateChanged(id){const i=parseInt(String(id).split('-').pop(),10),d=getDateField(id);if(d&&_photoImportRows[i])_photoImportRows[i].date=d;}
 function closePhotoImportModal(){const m=document.getElementById('photo-import-modal');if(m)m.remove();}
 function confirmPhotoImport(){
   const rows=_photoImportRows.filter(function(r){return r.include&&r.amt>0;});
